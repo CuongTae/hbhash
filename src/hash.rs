@@ -1,4 +1,8 @@
+// hash.rs
+
 use std::{fs::File, io::Read, path::Path};
+
+use crate::err::HbHashError;
 
 pub enum HashAlgo {
     Blake3,
@@ -14,10 +18,12 @@ struct Sha256Struct {
 }
 
 // sha256算法
-pub fn sha256(path: &Path) -> Result<String, &'static str> {
+pub fn sha256(path: &Path) -> Result<String, HbHashError> {
     // 1. 打开文件句柄
     // File::open(path) 只是在操作系统层面打开了一个文件句柄，还没有把数据读入内存
-    let mut ori_file = File::open(path).map_err(|_| "文件读取失败!")?;
+    let mut ori_file = File::open(path).map_err(|e| {
+        HbHashError::Io(e, path.to_string_lossy().to_string())
+    })?;
 
     // 2. 初始化哈希计算结构体
     // 调用我们写的 new()，初始化 8 个 state 魔数和计数器
@@ -44,8 +50,8 @@ pub fn sha256(path: &Path) -> Result<String, &'static str> {
                 // hasher.update 内部会处理“攒够 64B 就更新状态”的逻辑
                 hasher.update(current_chunk);
             }
-            Err(_) => {
-                return Err("读取文件时发生 I/O 错误");
+            Err(err) => {
+                return Err(HbHashError::Io(err, path.to_string_lossy().to_string()));
             }
         }
     }

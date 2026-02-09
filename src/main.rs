@@ -1,29 +1,30 @@
+// main.rs
+
 use std::path::Path;
 use std::fs::File;
-use std::io::{self, Read};
-use hbhash::hash::sha256; // 你的算法
-use sha2::{Sha256, Digest}; // 官方标准算法
+use std::io::Read; // 去掉了未使用的 {self, ...}
+use hbhash::hash::sha256; 
+use sha2::{Sha256, Digest}; 
 
-fn main() -> io::Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path_str = "test.txt";
     let path = Path::new(path_str);
 
-    // 1. 确保测试文件存在，如果不存在则创建一个
     if !path.exists() {
-        std::fs::write(path, "hello")?;
+        println!("检测到测试文件不存在，正在创建...");
+        std::fs::write(path, "hello rust architecture")?;
     }
 
-    // --- A. 运行你的手搓版本 ---
     println!("正在运行 hbhash (手搓版)...");
+    
     let my_hash = match sha256(&path) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("手搓版运行失败: {}", e);
-            return Ok(());
+            eprintln!("❌ 手搓版运行失败: {}", e);
+            std::process::exit(1);
         }
     };
 
-    // --- B. 运行官方标准版本 ---
     println!("正在运行 sha2 crate (官方版)...");
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -35,23 +36,23 @@ fn main() -> io::Result<()> {
         hasher.update(&buffer[..count]);
     }
     let official_result = hasher.finalize();
-    // 将官方结果转为 16 进制字符串
     let official_hash = format!("{:x}", official_result);
 
-    // --- C. 终极对决：结果对比 ---
-    println!("---------------------------------------");
+    // --- 修正后的打印部分 ---
+    let separator = "=".repeat(40);
+    println!("\n{}", separator); 
     println!("结果展示：");
     println!("【手搓版】: {}", my_hash);
     println!("【官方版】: {}", official_hash);
-    println!("---------------------------------------");
+    println!("{}", separator);
 
     if my_hash == official_hash {
-        println!("✅ 恭喜！结果完全一致！你的 SHA-256 实现是正确的。");
+        println!("✅ 恭喜！结果完全一致！你的算法实现非常完美。");
     } else {
-        println!("❌ 结果不匹配。算法逻辑中可能存在 Bug。");
-        // 这里的数学等式如果不成立：
-        // $H_{custom}(m) \neq H_{standard}(m)$
-        // 通常问题出在 Padding 的 bit 长度或者大端序转换上。
+        println!("❌ 结果不匹配。");
+        println!("架构师提醒：请检查 Padding 逻辑或初始魔数是否正确。");
+        // 数学公式提示：
+        // $$ H_{custom}(M) \neq H_{standard}(M) $$
     }
 
     Ok(())
