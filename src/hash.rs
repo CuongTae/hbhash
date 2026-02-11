@@ -1,6 +1,6 @@
 // hash.rs
 
-use std::{fs::File, io::Read, path::Path};
+use std::{io::Read};
 
 use crate::err::HbHashError;
 
@@ -18,12 +18,7 @@ struct Sha256Struct {
 }
 
 // sha256算法
-pub fn sha256(path: &Path) -> Result<String, HbHashError> {
-    // 1. 打开文件句柄
-    // File::open(path) 只是在操作系统层面打开了一个文件句柄，还没有把数据读入内存
-    let mut ori_file = File::open(path).map_err(|e| {
-        HbHashError::Io(e, path.to_string_lossy().to_string())
-    })?;
+pub fn sha256<R: Read>(mut reader: R) -> Result<String, HbHashError> {
 
     // 2. 初始化哈希计算结构体
     // 调用我们写的 new()，初始化 8 个 state 魔数和计数器
@@ -35,7 +30,7 @@ pub fn sha256(path: &Path) -> Result<String, HbHashError> {
 
     // 4. 进入读取循环
     loop {
-        match ori_file.read(&mut read_buffer) {
+        match reader.read(&mut read_buffer) {
             Ok(0) => {
                 // 读到 0 表示读取到了文件末尾 (EOF)
                 // 此时所有磁盘上的数据都已经通过 update 喂给了 hasher 的小 buffer 或处理掉了
@@ -51,7 +46,7 @@ pub fn sha256(path: &Path) -> Result<String, HbHashError> {
                 hasher.update(current_chunk);
             }
             Err(err) => {
-                return Err(HbHashError::Io(err, path.to_string_lossy().to_string()));
+                return Err(HbHashError::ReadError(err));
             }
         }
     }

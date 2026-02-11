@@ -8,6 +8,8 @@ pub enum HbHashError {
     Io(std::io::Error, String),
     // 类别2：不支持的算法（比如用户输入了 md5）
     UnsupportedAlgorithm(String),
+    // ReadError 读取错误
+    ReadError(std::io::Error)
 }
 
 // 实现显示特质
@@ -29,6 +31,9 @@ impl fmt::Display for HbHashError {
             }
             HbHashError::UnsupportedAlgorithm(algo) => {
                 write!(f, "暂不支持 {} 算法", algo)
+            }
+            HbHashError::ReadError(err) => {
+                write!(f, "读取传入的Reader错误: {}", err)
             }
         }
     }

@@ -1,5 +1,5 @@
 // lib.rs
 
 pub mod hash;
-mod cli;
-mod err;
+pub mod cli;
+pub mod err;
