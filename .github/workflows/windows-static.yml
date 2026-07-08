@@ -1,0 +1,116 @@
+name: Build standalone Windows executables
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.arch }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-pc-windows-msvc
+            executable: hbhash-windows-x86_64.exe
+          - arch: x86
+            target: i686-pc-windows-msvc
+            executable: hbhash-windows-x86.exe
+
+    env:
+      # Embed the MSVC/UCRT runtime so the executable does not require the
+      # Microsoft Visual C++ Redistributable to be installed.
+      RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_PROFILE_RELEASE_LTO: "true"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: llvm-tools-preview
+
+      - name: Build release executable
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Verify runtime dependencies and executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "target/${{ matrix.target }}/release/hbhash.exe"
+
+          $objdump = Get-ChildItem "$(rustc --print sysroot)" -Recurse `
+            -Filter "llvm-objdump.exe" | Select-Object -First 1
+          if (-not $objdump) {
+            throw "llvm-objdump.exe was not found"
+          }
+
+          $report = & $objdump.FullName -p $exe
+          $dlls = $report |
+            Select-String "DLL Name:" |
+            ForEach-Object { (($_.Line -split "DLL Name:\s*")[1]).Trim() }
+
+          Write-Host "Imported Windows DLLs: $($dlls -join ', ')"
+          $forbidden = $dlls | Where-Object {
+            $_ -match "^(ucrtbase|vcruntime.*|msvcp.*|concrt.*|api-ms-win-crt-.*)\.dll$"
+          }
+          if ($forbidden) {
+            throw "Dynamic C/C++ runtime dependency detected: $($forbidden -join ', ')"
+          }
+
+          [IO.File]::WriteAllText("smoke-test.txt", "abc", [Text.UTF8Encoding]::new($false))
+          $output = & $exe "smoke-test.txt"
+          if ($output -ne "Sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
+            throw "Smoke test failed. Output: $output"
+          }
+
+      - name: Stage executable
+        shell: pwsh
+        run: Copy-Item "target/${{ matrix.target }}/release/hbhash.exe" "${{ matrix.executable }}"
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: hbhash-windows-${{ matrix.arch }}
+          path: ${{ matrix.executable }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download executables
+        uses: actions/download-artifact@v4
+        with:
+          pattern: hbhash-windows-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release and upload executables
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          dist/*.exe
+          --repo "$GITHUB_REPOSITORY"
+          --title "$GITHUB_REF_NAME"
+          --generate-notes
